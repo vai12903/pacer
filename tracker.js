@@ -660,6 +660,8 @@ const tracker = {
     }
 
     const m = MODES[rec.type || 0] || MODES[0];
+    const nowMs = Date.now();
+    const timeMode = opts.timeMode || 'smart'; // 'smart' | 'endNow' | 'now' | 'custom'
     const result = RouteEngine.generateMultiLapTrack(sourcePts, {
       targetMeters: opts.targetMeters,
       mode: opts.mode || 'auto',
@@ -667,11 +669,31 @@ const tracker = {
       avgSpeedMs: opts.avgSpeedMs || m[6],
       strideMeters: strideFor(rec.type || 0),
       kcalPerKm: m[5],
-      endTimeMs: Date.now(),
-      alignEndToNow: opts.alignEndToNow !== false,
+      endTimeMs: nowMs,
+      alignEndToNow: true,
       startTimeMs: rec.at,
       seed: opts.seed
     });
+
+    // Compute accurate start timestamp using device's real local clock
+    let finalStartTs = result.startTs;
+    if (timeMode === 'now') {
+      finalStartTs = nowMs;
+    } else if (timeMode === 'custom' && opts.customStartMs) {
+      finalStartTs = opts.customStartMs;
+    } else if (timeMode === 'smart') {
+      // Keep finish = now (start = now - duration) during the day,
+      // but never roll backward across midnight into yesterday unexpectedly
+      if (dayKey(result.startTs) !== dayKey(nowMs)) {
+        finalStartTs = nowMs;
+      }
+    }
+
+    // Shift point timestamps to match finalStartTs consistently
+    const shiftMs = finalStartTs - result.startTs;
+    if (shiftMs !== 0) {
+      for (const p of result.points) p.t += shiftMs;
+    }
 
     rec.points = result.points;
     rec.meters = result.meters;
@@ -679,14 +701,15 @@ const tracker = {
     rec.steps = result.steps;
     rec.kcal = result.kcal;
     rec.climb = result.climb;
-    rec.at = result.startTs;
+    rec.at = finalStartTs;
     rec.source = 'gps';
     rec.generatedMeta = {
       targetMeters: opts.targetMeters,
       jitterMeters: opts.jitterMeters ?? 2.8,
       lapCount: result.lapCount,
       basePerimeter: result.basePerimeter,
-      mode: result.mode
+      mode: result.mode,
+      timeMode
     };
     if (rec === db.active) {
       rec.since = null;
@@ -720,13 +743,22 @@ const tracker = {
     const a = db.active;
     if (!a) return null;
     const secs = this.activeSeconds();
+    const nowMs = Date.now();
+    // Refresh timestamp cleanly to phone's real clock on save when auto-aligned
+    let savedAt = a.at || nowMs;
+    if (a.generatedMeta && a.generatedMeta.timeMode === 'now') {
+      savedAt = nowMs;
+    } else if (a.generatedMeta && (a.generatedMeta.timeMode === 'smart' || a.generatedMeta.timeMode === 'endNow')) {
+      const candidate = nowMs - secs * 1000;
+      savedAt = (a.generatedMeta.timeMode === 'smart' && dayKey(candidate) !== dayKey(nowMs)) ? nowMs : candidate;
+    }
     const record = {
-      id: a.id || ('w-' + Date.now()),
+      id: a.id || ('w-' + nowMs),
       type: meta.type != null ? meta.type : (a.type || 0),
       title: (meta.title || '').trim(),
       note: (meta.note || '').trim(),
       privacy: meta.privacy || 'public',
-      at: a.at,
+      at: savedAt,
       seconds: secs,
       meters: +Number(a.meters || 0).toFixed(2),
       steps: Math.round(a.steps || 0),

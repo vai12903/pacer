@@ -1,4 +1,4 @@
-const VERSION = 'pacer-pwa-v6';
+const VERSION = 'pacer-pwa-v7';
 const ASSETS = [
   './',
   './index.html',

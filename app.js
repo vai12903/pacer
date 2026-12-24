@@ -54,6 +54,18 @@
     return Number.isFinite(n) ? n : fallback;
   }
 
+  function toDateTimeLocal(ts) {
+    const d = new Date(ts);
+    const pad = (x) => String(x).padStart(2, '0');
+    return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}T${pad(d.getHours())}:${pad(d.getMinutes())}`;
+  }
+
+  function parseDateTimeLocal(val, fallbackTs) {
+    if (!val) return fallbackTs;
+    const d = new Date(val);
+    return Number.isFinite(d.getTime()) ? d.getTime() : fallbackTs;
+  }
+
   // Register Service Worker for offline PWA installation on Android
   if ('serviceWorker' in navigator && (location.protocol === 'https:' || location.hostname === 'localhost' || location.hostname === '127.0.0.1')) {
     navigator.serviceWorker.register('./sw.js').catch(() => {});
@@ -1128,7 +1140,8 @@
       mode: rec.generatedMeta ? rec.generatedMeta.mode : autoMode,
       jitter: rec.generatedMeta ? rec.generatedMeta.jitterMeters : 2.8,
       spk: defaultSpk,
-      alignNow: true
+      timeMode: rec.generatedMeta?.timeMode || 'smart',
+      customStartMs: rec.at || Date.now()
     };
 
     const html = `
@@ -1189,9 +1202,16 @@
           </div>
         </div>
 
-        <div class="toggleRow" style="margin-bottom:12rem">
-          <span>Подогнать старт под текущее время</span>
-          <button type="button" class="switch on" id="swAlign"></button>
+        <div class="field">
+          <label>Дата и время записи (с часов телефона)</label>
+          <div class="segGroup">
+            <button type="button" data-tmode="smart" class="${state.timeMode === 'smart' ? 'on' : ''}">Авто (сегодня)</button>
+            <button type="button" data-tmode="now" class="${state.timeMode === 'now' ? 'on' : ''}">Точно сейчас</button>
+            <button type="button" data-tmode="custom" class="${state.timeMode === 'custom' ? 'on' : ''}">Своя дата</button>
+          </div>
+          <div id="customTimeWrap" style="margin-top:8rem;display:${state.timeMode === 'custom' ? 'block' : 'none'}">
+            <input id="genCustomTime" type="datetime-local" value="${toDateTimeLocal(state.customStartMs)}" style="width:100%;height:42rem;border-radius:12rem;background:#171d26;border:1px solid #354150;padding:0 12rem;color:#fff;font-size:15rem">
+          </div>
         </div>
 
         <div class="previewBox" id="genPreview"></div>
@@ -1222,7 +1242,12 @@
           const estSteps = strideFor(rec.type || 0) > 0 ? Math.round((km * 1000) / strideFor(rec.type || 0)) : 0;
           const estKcal = Math.round(m[5] * km);
           const kmh = (3600 / spk).toFixed(1).replace('.', ',');
-          box.innerHTML = `Базовый круг: <b>${basePerim} м</b> → <b>~${laps} кругов</b><br>Итог: <b>${km.toFixed(2).replace('.', ',')} км</b> · <b>${fmtClock(totalSec)}</b> · ${kmh} км/ч · ~${fmtNum(estSteps)} шаг. · ${estKcal} ккал`;
+          const nowMs = Date.now();
+          let previewTs = nowMs - totalSec * 1000;
+          if (state.timeMode === 'now') previewTs = nowMs;
+          else if (state.timeMode === 'custom') previewTs = parseDateTimeLocal($('#genCustomTime', root)?.value, nowMs);
+          else if (dayKey(previewTs) !== dayKey(nowMs)) previewTs = nowMs;
+          box.innerHTML = `Базовый круг: <b>${basePerim} м</b> → <b>~${laps} кругов</b><br>Итог: <b>${km.toFixed(2).replace('.', ',')} км</b> · <b>${fmtClock(totalSec)}</b> · ${kmh} км/ч · ~${fmtNum(estSteps)} шаг. · ${estKcal} ккал<br>Дата записи: <b>${fmtDetailTimestamp(previewTs)}</b>`;
         };
 
         if (!hasBase) {
@@ -1278,10 +1303,16 @@
             updatePreview();
           });
         });
-        $('#swAlign', root).addEventListener('click', (ev) => {
-          state.alignNow = !state.alignNow;
-          ev.currentTarget.classList.toggle('on', state.alignNow);
+        root.querySelectorAll('[data-tmode]').forEach((b) => {
+          b.addEventListener('click', () => {
+            state.timeMode = b.dataset.tmode;
+            root.querySelectorAll('[data-tmode]').forEach((x) => x.classList.toggle('on', x === b));
+            const wrap = $('#customTimeWrap', root);
+            if (wrap) wrap.style.display = state.timeMode === 'custom' ? 'block' : 'none';
+            updatePreview();
+          });
         });
+        $('#genCustomTime', root)?.addEventListener('input', updatePreview);
 
         $('#btnApplyGen', root).addEventListener('click', () => {
           const km = parseDecimal($('#genKm', root).value, 0);
@@ -1292,6 +1323,7 @@
           const pm = Math.max(2, Math.min(25, parseInt($('#genPaceM', root).value, 10) || 11));
           const ps = Math.max(0, Math.min(59, parseInt($('#genPaceS', root).value, 10) || 0));
           const avgSpeedMs = 1000 / Math.max(120, pm * 60 + ps);
+          const customStartMs = parseDateTimeLocal($('#genCustomTime', root)?.value, Date.now());
 
           try {
             const res = tracker.applyLapGeneration(rec, {
@@ -1299,7 +1331,8 @@
               mode: state.mode,
               jitterMeters: state.jitter,
               avgSpeedMs,
-              alignEndToNow: state.alignNow,
+              timeMode: state.timeMode,
+              customStartMs,
               customBasePoints: customBase || null
             });
             closeSheet();
@@ -1440,6 +1473,10 @@
           <input id="edKcal" type="number" min="0" max="20000" value="${calcKcal(cur)}">
         </div>
       </div>
+      <div class="field">
+        <label>Дата и время</label>
+        <input id="edWhen" type="datetime-local" value="${toDateTimeLocal(cur.at || Date.now())}" style="width:100%;height:44rem;border-radius:12rem;background:#171d26;border:1px solid #354150;padding:0 13rem;color:#fff;font-size:15rem">
+      </div>
       <div class="chips" style="margin-bottom:14rem">
         <button type="button" class="chip" data-ekm="3.01">3,01 км</button>
         <button type="button" class="chip" data-ekm="5.01">5,01 км</button>
@@ -1486,9 +1523,9 @@
           cur.seconds = mins * 60;
           cur.steps = steps;
           cur.kcal = kcal;
+          cur.at = parseDateTimeLocal($('#edWhen', root)?.value, cur.at || Date.now());
 
           if (isNew) {
-            cur.at = startOfDay(ui.selectedDay) + (Date.now() - startOfDay(Date.now()));
             db.records.unshift(cur);
           }
           saveDB();
@@ -2173,8 +2210,12 @@
         break;
       case 'commitSaveActivity': {
         const rec = tracker.finishWorkout(ui.saveDraft);
-        if (rec) go('detail', { detailId: rec.id, justSaved: true });
-        else go('home');
+        if (rec) {
+          ui.selectedDay = startOfDay(rec.at);
+          go('detail', { detailId: rec.id, justSaved: true });
+        } else {
+          go('home');
+        }
         break;
       }
       case 'openGenSheet': openLapGeneratorSheet(db.active); break;
@@ -2337,6 +2378,19 @@
       else if (dx > 0 && ui.page === 'gps') go('home');
     }
   }, { passive: true });
+
+  // Auto-sync Today when phone wakes up on a new calendar day
+  let lastSeenDay = dayKey(Date.now());
+  document.addEventListener('visibilitychange', () => {
+    if (!document.hidden) {
+      const nowDay = dayKey(Date.now());
+      if (nowDay !== lastSeenDay) {
+        lastSeenDay = nowDay;
+        ui.selectedDay = startOfDay(Date.now());
+        if (ui.page === 'home') render();
+      }
+    }
+  });
 
   // Expose minimal debug/testing hook on window
   window.PacerApp = { go, openLapGeneratorSheet, beginMapDraw, render };
