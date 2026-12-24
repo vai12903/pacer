@@ -1,0 +1,35 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover">
+  <meta name="theme-color" content="#161c26">
+  <meta name="apple-mobile-web-app-capable" content="yes">
+  <meta name="mobile-web-app-capable" content="yes">
+  <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+  <meta name="apple-mobile-web-app-title" content="Pacer">
+  <meta name="description" content="Шаги, GPS-маршруты и история тренировок на этом устройстве.">
+  <link rel="manifest" href="./app.webmanifest">
+  <link rel="apple-touch-icon" sizes="180x180" href="./apple-touch-icon.png">
+  <link rel="icon" type="image/png" href="./icon-192.png">
+  <link rel="stylesheet" href="./leaflet/leaflet.css">
+  <link rel="stylesheet" href="./style.css">
+  <title>Pacer</title>
+</head>
+<body>
+  <div id="device">
+    <main id="app"></main>
+    <div id="overlay" aria-hidden="true"></div>
+    <div id="flash" role="status" aria-live="polite"></div>
+    <input id="camera" type="file" accept="image/*" hidden>
+  </div>
+  <section id="printout" aria-hidden="true"></section>
+
+  <script src="./leaflet/leaflet.js"></script>
+  <script src="./icons.js"></script>
+  <script src="./route-engine.js"></script>
+  <script src="./tracker.js"></script>
+  <script src="./maps.js"></script>
+  <script src="./app.js"></script>
+</body>
+</html>
