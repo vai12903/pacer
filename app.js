@@ -105,7 +105,7 @@
     if (ui.page !== page) {
       ui.prevPage = ui.page;
     }
-    if ((ui.page === 'detail' || ui.page === 'save') && page !== 'detail' && page !== 'save') {
+    if (ui.page === 'detail' || ui.page === 'save') {
       Maps.destroyDetail();
     }
     if ((ui.page === 'gps' || ui.page === 'live') && page !== 'gps' && page !== 'live') {

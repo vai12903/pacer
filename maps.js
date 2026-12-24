@@ -22,6 +22,14 @@ window.Maps = (() => {
   let detailEl = null;
   let detailTile = null;
   let detailGroup = null;
+  let detailFitTimer = null;
+  let cachedDarkStyle = null;
+
+  // Preload dark style JSON once so switching screens never triggers/aborts repeated fetches
+  fetch(DARK_STYLE)
+    .then((r) => (r.ok ? r.json() : null))
+    .then((j) => { if (j) cachedDarkStyle = j; })
+    .catch(() => {});
 
   // Interactive lap drawing state
   const draw = {
@@ -56,8 +64,9 @@ window.Maps = (() => {
     if (window.maplibregl && typeof L.maplibreGL === 'function' && hasWebGL()) {
       try {
         applyLayerClass(el, layerIdx, false);
+        const darkStyleObj = cachedDarkStyle ? JSON.parse(JSON.stringify(cachedDarkStyle)) : DARK_STYLE;
         const gl = L.maplibreGL({
-          style: layerIdx === 1 ? LIGHT_STYLE : DARK_STYLE,
+          style: layerIdx === 1 ? LIGHT_STYLE : darkStyleObj,
           attribution: '© OpenFreeMap · OSM',
           interactive: false
         }).addTo(mapObj);
@@ -375,12 +384,14 @@ window.Maps = (() => {
     }
   }
 
-  function fitPoints(mapObj, pts) {
+  function fitPoints(mapObj, pts, animate = true) {
     if (!mapObj || !pts || pts.length < 2) return;
     const bounds = L.latLngBounds(pts.map((p) => [p.lat, p.lon]));
     if (bounds.isValid()) {
       followMe = false;
-      mapObj.fitBounds(bounds, { padding: [36, 36], maxZoom: 18, animate: true });
+      try {
+        mapObj.fitBounds(bounds, { padding: [36, 36], maxZoom: 18, animate });
+      } catch (_) {}
     }
   }
 
@@ -553,14 +564,17 @@ window.Maps = (() => {
       showEnd: true,
       kmFlags: opts.kmFlags !== undefined ? opts.kmFlags : record.meters >= 1000
     });
-    fitPoints(detailMap, record.points);
-    setTimeout(() => {
-      if (detailMap) {
-        detailMap.invalidateSize();
-        if (detailTile && typeof detailTile.getMaplibreMap === 'function') {
-          try { detailTile.getMaplibreMap().resize(); } catch (_) {}
-        }
-        fitPoints(detailMap, record.points);
+    fitPoints(detailMap, record.points, false);
+    clearTimeout(detailFitTimer);
+    detailFitTimer = setTimeout(() => {
+      if (detailMap && detailEl && detailEl.isConnected) {
+        try {
+          detailMap.invalidateSize(false);
+          if (detailTile && typeof detailTile.getMaplibreMap === 'function') {
+            detailTile.getMaplibreMap().resize();
+          }
+          fitPoints(detailMap, record.points, false);
+        } catch (_) {}
       }
     }, 90);
     return detailMap;
@@ -568,7 +582,7 @@ window.Maps = (() => {
 
   function fitDetailRoute(record) {
     if (detailMap && record && record.points && record.points.length >= 2) {
-      fitPoints(detailMap, record.points);
+      fitPoints(detailMap, record.points, true);
     }
   }
 
@@ -579,8 +593,11 @@ window.Maps = (() => {
   }
 
   function destroyDetail() {
+    clearTimeout(detailFitTimer);
+    detailFitTimer = null;
     if (detailMap) {
-      detailMap.remove();
+      try { detailMap.stop(); } catch (_) {}
+      try { detailMap.remove(); } catch (_) {}
       detailMap = null;
     }
     detailEl = null;
