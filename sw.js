@@ -1,10 +1,14 @@
-const VERSION = 'pacer-pwa-v4';
+const VERSION = 'pacer-pwa-v6';
 const ASSETS = [
   './',
   './index.html',
   './style.css',
   './leaflet/leaflet.css',
   './leaflet/leaflet.js',
+  './leaflet/maplibre-gl.css',
+  './leaflet/maplibre-gl.js',
+  './leaflet/leaflet-maplibre-gl.js',
+  './pacer-dark-style.json',
   './icons.js',
   './route-engine.js',
   './tracker.js',

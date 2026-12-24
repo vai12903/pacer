@@ -1,6 +1,9 @@
 // Maps: Leaflet street/satellite layers, adaptive speed-colored tracks, km flags, interactive lap drawing & SVG thumbnails
 window.Maps = (() => {
-  const OSM_URL = 'https://tile.openstreetmap.org/{z}/{x}/{y}.png';
+  // OpenFreeMap vector tiles via MapLibre GL (100% free, no API key, exact Google Maps Dark style from Android Pacer)
+  const DARK_STYLE = './pacer-dark-style.json';
+  const LIGHT_STYLE = 'https://tiles.openfreemap.org/styles/bright';
+  const OSM_FALLBACK = 'https://tile.openstreetmap.org/{z}/{x}/{y}.png';
   const SAT_URL = 'https://server.arcgisonline.com/ArcGIS/rest/services/World_Imagery/MapServer/tile/{z}/{y}/{x}';
 
   let mainMap = null;
@@ -28,37 +31,66 @@ window.Maps = (() => {
     onChange: null
   };
 
-  function getLayerConfig(layerIdx) {
-    if (layerIdx === 2) {
-      return {
-        url: SAT_URL,
-        maxZoom: 19,
-        maxNativeZoom: 18,
-        attr: '© Esri',
-        cls: 'sat'
-      };
+  function hasWebGL() {
+    try {
+      const c = document.createElement('canvas');
+      return Boolean(window.WebGLRenderingContext && (c.getContext('webgl2') || c.getContext('webgl')));
+    } catch (_) {
+      return false;
     }
-    return {
-      url: OSM_URL,
-      maxZoom: 19,
-      maxNativeZoom: 19,
-      attr: '© OpenStreetMap',
-      cls: layerIdx === 1 ? 'light' : 'dark'
-    };
   }
 
-  function applyLayerClass(el, layerIdx) {
+  function createBaseLayer(layerIdx, el, mapObj) {
+    // Layer 2: Satellite raster
+    if (layerIdx === 2) {
+      applyLayerClass(el, 2, false);
+      return L.tileLayer(SAT_URL, {
+        maxZoom: 19,
+        maxNativeZoom: 18,
+        attribution: '© Esri',
+        crossOrigin: true
+      }).addTo(mapObj);
+    }
+
+    // Layer 0 (Dark Pacer) & Layer 1 (Light): Vector MapLibre GL with clean fallback to OSM raster
+    if (window.maplibregl && typeof L.maplibreGL === 'function' && hasWebGL()) {
+      try {
+        applyLayerClass(el, layerIdx, false);
+        const gl = L.maplibreGL({
+          style: layerIdx === 1 ? LIGHT_STYLE : DARK_STYLE,
+          attribution: '© OpenFreeMap · OSM',
+          interactive: false
+        }).addTo(mapObj);
+        return gl;
+      } catch (err) {
+        console.warn('MapLibre GL fallback to OSM:', err);
+      }
+    }
+
+    // Raster fallback
+    applyLayerClass(el, layerIdx, true);
+    return L.tileLayer(OSM_FALLBACK, {
+      maxZoom: 19,
+      maxNativeZoom: 19,
+      attribution: '© OpenStreetMap',
+      crossOrigin: true
+    }).addTo(mapObj);
+  }
+
+  function applyLayerClass(el, layerIdx, isFallback = false) {
     if (!el) return;
     const host = el.closest('.map') || el;
-    host.classList.remove('layer-dark', 'layer-light', 'layer-sat');
+    host.classList.remove('layer-dark', 'layer-light', 'layer-sat', 'layer-osm-fallback');
     host.classList.add(layerIdx === 2 ? 'layer-sat' : layerIdx === 1 ? 'layer-light' : 'layer-dark');
+    if (isFallback && layerIdx === 0) host.classList.add('layer-osm-fallback');
   }
 
   function speedColor(v, thresholds) {
-    if (v >= thresholds[2]) return '#39d687';
-    if (v >= thresholds[1]) return '#16d1c7';
-    if (v >= thresholds[0]) return '#18b3ff';
-    return '#2789ff';
+    // Cohesive Pacer blue-cyan-emerald palette (authentic to Android Pacer)
+    if (v >= thresholds[2]) return '#2fd69b';
+    if (v >= thresholds[1]) return '#25c2e6';
+    if (v >= thresholds[0]) return '#33a3fb';
+    return '#3b8df7';
   }
 
   function computeThresholds(pts, type = 0) {
@@ -197,39 +229,13 @@ window.Maps = (() => {
 
   function setMainTile(layerIdx) {
     if (!mainMap) return;
-    applyLayerClass(mainEl, layerIdx);
     if (mainLayerIdx === layerIdx && mainTile) return;
     mainLayerIdx = layerIdx;
     if (mainTile) mainMap.removeLayer(mainTile);
-    const cfg = getLayerConfig(layerIdx);
-    tileFailed = false;
     clearTimeout(tileTimer);
-    let loadedAny = false;
-    mainTile = L.tileLayer(cfg.url, {
-      maxZoom: cfg.maxZoom,
-      maxNativeZoom: cfg.maxNativeZoom,
-      attribution: cfg.attr,
-      crossOrigin: true
-    }).addTo(mainMap);
-    mainTile.on('tileload', () => {
-      loadedAny = true;
-      tileFailed = false;
-      clearTimeout(tileTimer);
-      hideOfflineBanner(mainEl);
-    });
-    mainTile.on('tileerror', () => {
-      if (!loadedAny && !tileTimer) {
-        tileTimer = setTimeout(() => {
-          if (!loadedAny) {
-            tileFailed = true;
-            showOfflineBanner(mainEl, () => {
-              mainLayerIdx = -1;
-              setMainTile(db.layer || 0);
-            });
-          }
-        }, 7000);
-      }
-    });
+    tileFailed = false;
+    hideOfflineBanner(mainEl);
+    mainTile = createBaseLayer(layerIdx, mainEl, mainMap);
   }
 
   function showOfflineBanner(container, onRetry) {
@@ -407,7 +413,15 @@ window.Maps = (() => {
   }
 
   function invalidateMain() {
-    if (mainMap) setTimeout(() => mainMap && mainMap.invalidateSize(), 80);
+    if (mainMap) {
+      setTimeout(() => {
+        if (!mainMap) return;
+        mainMap.invalidateSize();
+        if (mainTile && typeof mainTile.getMaplibreMap === 'function') {
+          try { mainTile.getMaplibreMap().resize(); } catch (_) {}
+        }
+      }, 90);
+    }
   }
 
   // Interactive lap drawing controls
@@ -531,13 +545,7 @@ window.Maps = (() => {
       worldCopyJump: true
     });
     if (detailMap.attributionControl) detailMap.attributionControl.setPrefix('');
-    const cfg = getLayerConfig(db.layer || 0);
-    detailTile = L.tileLayer(cfg.url, {
-      maxZoom: cfg.maxZoom,
-      maxNativeZoom: cfg.maxNativeZoom,
-      attribution: cfg.attr,
-      crossOrigin: true
-    }).addTo(detailMap);
+    detailTile = createBaseLayer(db.layer || 0, el, detailMap);
 
     detailGroup = L.layerGroup().addTo(detailMap);
     addTrackToGroup(detailGroup, record.points, {
@@ -549,9 +557,12 @@ window.Maps = (() => {
     setTimeout(() => {
       if (detailMap) {
         detailMap.invalidateSize();
+        if (detailTile && typeof detailTile.getMaplibreMap === 'function') {
+          try { detailTile.getMaplibreMap().resize(); } catch (_) {}
+        }
         fitPoints(detailMap, record.points);
       }
-    }, 80);
+    }, 90);
     return detailMap;
   }
 
@@ -563,15 +574,8 @@ window.Maps = (() => {
 
   function updateDetailLayer() {
     if (!detailMap || !detailEl) return;
-    applyLayerClass(detailEl, db.layer || 0);
     if (detailTile) detailMap.removeLayer(detailTile);
-    const cfg = getLayerConfig(db.layer || 0);
-    detailTile = L.tileLayer(cfg.url, {
-      maxZoom: cfg.maxZoom,
-      maxNativeZoom: cfg.maxNativeZoom,
-      attribution: cfg.attr,
-      crossOrigin: true
-    }).addTo(detailMap);
+    detailTile = createBaseLayer(db.layer || 0, detailEl, detailMap);
   }
 
   function destroyDetail() {

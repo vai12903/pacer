@@ -530,40 +530,41 @@ nav.bottomNav small {
   white-space: nowrap;
 }
 
-/* Map & Layer Styling */
+/* Map & Layer Styling (Exact dark matte Google-style map from Android Pacer) */
 .map {
   position: relative;
   flex: 1;
   width: 100%;
-  background-color: #24303e;
-  background-image:
-    linear-gradient(#ffffff07 1px, transparent 1px),
-    linear-gradient(90deg, #ffffff07 1px, transparent 1px);
-  background-size: 72rem 72rem;
+  background-color: #212529;
   overflow: hidden;
 }
 
 .street {
   position: absolute;
   inset: 0;
-  background: #283648;
+  background: #212529;
   z-index: 1;
 }
 
-/* Dark Pacer night street styling */
+/* Native OpenFreeMap/MapLibre Dark Vector Map (matches Android Pacer's dark Google Maps style) */
 .map.layer-dark .street .leaflet-tile-pane {
-  filter: grayscale(1) invert(1) contrast(0.98) brightness(1.18);
-  opacity: 0.91;
+  filter: none;
+  opacity: 1;
 }
 
-.map.layer-dark .street::after {
-  content: '';
-  position: absolute;
-  inset: 0;
-  pointer-events: none;
-  z-index: 250;
-  mix-blend-mode: screen;
-  background: #263950;
+/* Fallback CSS dark filter ONLY if WebGL/vector fails and raster OSM loads */
+.map.layer-dark.layer-osm-fallback .street .leaflet-tile-pane {
+  filter: grayscale(0.85) invert(1) contrast(0.82) brightness(0.92);
+  opacity: 0.94;
+}
+
+.leaflet-gl-layer {
+  z-index: 1 !important;
+}
+
+.maplibregl-ctrl-bottom-right,
+.maplibregl-ctrl-bottom-left {
+  display: none !important;
 }
 
 .map.layer-light .street .leaflet-tile-pane,
@@ -573,14 +574,14 @@ nav.bottomNav small {
 }
 
 .leaflet-control-attribution {
-  background: rgba(16, 22, 32, 0.65) !important;
-  color: #9ba8b4 !important;
-  font-size: 9px !important;
-  padding: 1px 5px !important;
+  background: rgba(20, 24, 29, 0.45) !important;
+  color: rgba(165, 178, 190, 0.6) !important;
+  font-size: 8.5px !important;
+  padding: 1px 4px !important;
 }
 
 .leaflet-control-attribution a {
-  color: #7eb8f0 !important;
+  color: rgba(165, 178, 190, 0.72) !important;
 }
 
 /* Map Markers */
@@ -589,9 +590,9 @@ nav.bottomNav small {
 }
 
 .mapDot.me {
-  background: #198fff;
-  border: 3px solid #fff;
-  box-shadow: 0 0 0 6px rgba(25, 143, 255, 0.28), 0 2px 6px rgba(0, 0, 0, 0.45);
+  background: #ffffff;
+  border: 2.5px solid #2b86d9;
+  box-shadow: 0 0 0 6px rgba(53, 150, 245, 0.22), 0 2px 6px rgba(0, 0, 0, 0.55);
 }
 
 .mapDot.begin {
